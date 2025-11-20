@@ -1,0 +1,47 @@
+[Unit]
+Description=io_uring Security Monitor - eBPF-based Defense Evasion Detection
+Documentation=https://github.com/litemars/io_uring_monitor
+After=network.target auditd.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+
+# Main service executable
+ExecStart=/usr/local/bin/io_uring_monitor \
+    --daemon \
+    --syslog \
+    --json \
+    --output /var/log/io_uring_monitor.json
+
+# Security hardening
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_NET_ADMIN CAP_SYS_ADMIN
+AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_NET_ADMIN CAP_SYS_ADMIN
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log
+ProtectKernelTunables=false
+ProtectKernelModules=false
+ProtectKernelLogs=false
+ProtectControlGroups=false
+
+# Resource limits
+LimitNOFILE=65536
+LimitMEMLOCK=infinity
+
+# Restart policy
+Restart=on-failure
+RestartSec=5s
+StartLimitInterval=60s
+StartLimitBurst=3
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=io_uring_monitor
+
+[Install]
+WantedBy=multi-user.target
