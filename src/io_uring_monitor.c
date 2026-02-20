@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <string.h>
 #include <errno.h>
+#include <stdint.h>
 #include <sys/resource.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
@@ -77,7 +78,8 @@ static void log_event_json(const struct io_uring_event *event)
     // Timestamp
     char timestamp[64];
     time_t sec = event->timestamp_ns / 1000000000;
-    struct tm *tm_info = localtime(&sec);
+    struct tm tm_buf;
+    struct tm *tm_info = localtime_r(&sec, &tm_buf);
     strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%S", tm_info);
     json_object_object_add(jobj, "timestamp", json_object_new_string(timestamp));
     json_object_object_add(jobj, "timestamp_ns", json_object_new_int64(event->timestamp_ns));
@@ -128,7 +130,8 @@ static void log_event_text(const struct io_uring_event *event)
 {
     char timestamp[64];
     time_t sec = event->timestamp_ns / 1000000000;
-    struct tm *tm_info = localtime(&sec);
+    struct tm tm_buf;
+    struct tm *tm_info = localtime_r(&sec, &tm_buf);
     strftime(timestamp, sizeof(timestamp), "%Y-%m-%d %H:%M:%S", tm_info);
     
     char msg[1024];
@@ -193,14 +196,21 @@ static int load_allowlist(struct io_uring_monitor_bpf *skel, const char *file)
             continue;
         }
         
-        __u32 pid = atoi(line);
-        if (pid > 0) {
-            int fd = bpf_map__fd(skel->maps.allowlist);
-            if (bpf_map_update_elem(fd, &pid, &allowed, BPF_ANY) == 0) {
-                count++;
-                if (verbose) {
-                    printf("Allowlisted PID: %u\n", pid);
-                }
+        char *endptr;
+        errno = 0;
+        unsigned long parsed_pid = strtoul(line, &endptr, 10);
+        if (errno != 0 || endptr == line || parsed_pid == 0 || parsed_pid > UINT32_MAX) {
+            if (verbose) {
+                fprintf(stderr, "Skipping invalid allowlist entry: %s", line);
+            }
+            continue;
+        }
+        __u32 pid = (__u32)parsed_pid;
+        int fd = bpf_map__fd(skel->maps.allowlist);
+        if (bpf_map_update_elem(fd, &pid, &allowed, BPF_ANY) == 0) {
+            count++;
+            if (verbose) {
+                printf("Allowlisted PID: %u\n", pid);
             }
         }
     }
@@ -344,14 +354,6 @@ int main(int argc, char **argv)
         openlog("io_uring_monitor", LOG_PID | LOG_CONS, LOG_DAEMON);
     }
     
-    // Daemonize if requested
-    if (cfg.daemon_mode) {
-        if (daemon(0, 0) != 0) {
-            fprintf(stderr, "Failed to daemonize: %s\n", strerror(errno));
-            return 1;
-        }
-    }
-    
     printf("Starting io_uring Security Monitor...\n");
     printf("Configuration:\n");
     printf("  Monitor io_uring_setup: yes\n");
@@ -359,6 +361,14 @@ int main(int argc, char **argv)
     printf("  Monitor socket operations: %s\n", cfg.monitor_socket_ops ? "yes" : "no");
     printf("  JSON output: %s\n", json_output ? "yes" : "no");
     printf("  Syslog: %s\n", use_syslog ? "yes" : "no");
+
+    // Daemonize if requested (after printing config so output isn't lost)
+    if (cfg.daemon_mode) {
+        if (daemon(0, 0) != 0) {
+            fprintf(stderr, "Failed to daemonize: %s\n", strerror(errno));
+            return 1;
+        }
+    }
     
     // Load and verify BPF application
     skel = io_uring_monitor_bpf__open();
@@ -423,7 +433,9 @@ int main(int argc, char **argv)
     
 cleanup:
     printf("\nShutting down...\n");
-    ring_buffer__free(rb);
+    if (rb) {
+        ring_buffer__free(rb);
+    }
     io_uring_monitor_bpf__destroy(skel);
     
     if (log_file) {

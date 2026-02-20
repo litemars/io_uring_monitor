@@ -2,7 +2,7 @@
 #define __IO_URING_MONITOR_H
 
 #define TASK_COMM_LEN 16
-#define PATH_MAX 256
+#define MONITOR_PATH_MAX 256
 #define MAX_ARGS 6
 
 // Event types for different io_uring activities
@@ -32,7 +32,7 @@ struct io_uring_event {
     __u32 flags;
     
     // File operation details
-    char path[PATH_MAX];
+    char path[MONITOR_PATH_MAX];
     __u32 file_flags;
     __u16 file_mode;
     
