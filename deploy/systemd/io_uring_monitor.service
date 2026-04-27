@@ -8,9 +8,8 @@ Type=simple
 User=root
 Group=root
 
-# Main service executable
+# Main service executable (no --daemon: systemd manages the process lifecycle)
 ExecStart=/usr/local/bin/io_uring_monitor \
-    --daemon \
     --syslog \
     --json \
     --output /var/log/io_uring_monitor.json

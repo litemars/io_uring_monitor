@@ -155,9 +155,8 @@ int BPF_PROG(monitor_file_open, struct file *file)
     populate_event_common(event);
     event->type = EVENT_FILE_OPEN_VIA_URING;
     
-    // Extract file information
-    struct path f_path = BPF_CORE_READ(file, f_path);
-    struct dentry *dentry = BPF_CORE_READ(&f_path, dentry);
+    // Extract file information: read dentry directly from kernel file struct
+    struct dentry *dentry = BPF_CORE_READ(file, f_path.dentry);
 
     // Read filename
     struct qstr d_name = BPF_CORE_READ(dentry, d_name);
@@ -206,7 +205,13 @@ int BPF_PROG(monitor_socket_create, int family, int type, int protocol, int kern
 }
 
 // Kprobe fallback for older kernels without LSM BPF support
+#if defined(__TARGET_ARCH_x86)
 SEC("kprobe/__x64_sys_io_uring_setup")
+#elif defined(__TARGET_ARCH_arm64)
+SEC("kprobe/__arm64_sys_io_uring_setup")
+#else
+SEC("kprobe/sys_io_uring_setup")
+#endif
 int kprobe_io_uring_setup(struct pt_regs *ctx)
 {
     __u32 pid = bpf_get_current_pid_tgid() >> 32;
